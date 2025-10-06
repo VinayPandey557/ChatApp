@@ -525,6 +525,98 @@ app.post('/api/rooms', async (req, res) => {
   }
 });
 
+// Get all public rooms
+app.get('/api/rooms/public', async (req, res) => {
+  try {
+    const token = req.headers.authorization?.split(' ')[1];
+    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key');
+
+    const publicRooms = await prisma.room.findMany({
+      where: { 
+        isPrivate: false,
+        // Exclude rooms user is already in
+        NOT: {
+          members: {
+            some: {
+              userId: decoded.userId
+            }
+          }
+        }
+      },
+      include: {
+        members: {
+          include: {
+            user: { select: { id: true, username: true } }
+          }
+        },
+        _count: { select: { messages: true } }
+      }
+    });
+
+    res.json(publicRooms);
+  } catch (error) {
+    console.error('Error fetching public rooms:', error);
+    res.status(500).json({ error: 'Failed to fetch public rooms' });
+  }
+});
+
+// Join a public room
+app.post('/api/rooms/:roomId/join', async (req, res) => {
+  try {
+    const token = req.headers.authorization?.split(' ')[1];
+    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'your-secret-key');
+    const { roomId } = req.params;
+
+    // Check if room exists and is public
+    const room = await prisma.room.findUnique({
+      where: { id: roomId }
+    });
+
+    if (!room) {
+      return res.status(404).json({ error: 'Room not found' });
+    }
+
+    if (room.isPrivate) {
+      return res.status(403).json({ error: 'Cannot join private room' });
+    }
+
+    // Check if already a member
+    const existing = await prisma.roomMember.findFirst({
+      where: { userId: decoded.userId, roomId }
+    });
+
+    if (existing) {
+      return res.json({ message: 'Already a member' });
+    }
+
+    // Add user as member
+    await prisma.roomMember.create({
+      data: {
+        userId: decoded.userId,
+        roomId: roomId,
+        role: 'MEMBER'
+      }
+    });
+
+    // Get the room with members
+    const updatedRoom = await prisma.room.findUnique({
+      where: { id: roomId },
+      include: {
+        members: {
+          include: {
+            user: { select: { id: true, username: true, email: true } }
+          }
+        }
+      }
+    });
+
+    res.json(updatedRoom);
+  } catch (error) {
+    console.error('Error joining room:', error);
+    res.status(500).json({ error: 'Failed to join room' });
+  }
+});
+
 const PORT = process.env.PORT || 5000;
 server.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);

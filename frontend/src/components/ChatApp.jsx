@@ -29,6 +29,10 @@ const ChatApp = ({ user, onLogout }) => {
     name: '',
     description: ''
   });
+
+  // Browse rooms modal
+  const [showBrowseRooms, setShowBrowseRooms] = useState(false);
+  const [publicRooms, setPublicRooms] = useState([]);
   
   // WebRTC refs
   const localVideoRef = useRef(null);
@@ -147,6 +151,39 @@ const ChatApp = ({ user, onLogout }) => {
     } catch (error) {
       console.error('Error creating room:', error);
       alert('Failed to create room');
+    }
+  };
+
+  // Fetch public rooms
+  const fetchPublicRooms = async () => {
+    try {
+      const response = await axios.get('http://localhost:5000/api/rooms/public', {
+        headers: { Authorization: `Bearer ${userToken}` }
+      });
+      setPublicRooms(response.data);
+      setShowBrowseRooms(true);
+    } catch (error) {
+      console.error('Error fetching public rooms:', error);
+      alert('Failed to fetch public rooms');
+    }
+  };
+
+  // Join public room
+  const joinPublicRoom = async (roomId) => {
+    try {
+      await axios.post(
+        `http://localhost:5000/api/rooms/${roomId}/join`,
+        {},
+        { headers: { Authorization: `Bearer ${userToken}` } }
+      );
+      
+      // Refresh rooms list
+      await fetchRooms();
+      setShowBrowseRooms(false);
+      alert('Joined room successfully!');
+    } catch (error) {
+      console.error('Error joining room:', error);
+      alert('Failed to join room');
     }
   };
 
@@ -414,13 +451,22 @@ const ChatApp = ({ user, onLogout }) => {
           <div className="p-3">
             <div className="flex items-center justify-between mb-2">
               <h2 className="text-sm font-semibold text-gray-400">ROOMS</h2>
-              <button
-                onClick={() => setShowCreateRoomModal(true)}
-                className="text-blue-400 hover:text-blue-300 transition-colors"
-                title="Create Room"
-              >
-                <Plus size={18} />
-              </button>
+              <div className="flex space-x-2">
+                <button
+                  onClick={fetchPublicRooms}
+                  className="text-green-400 hover:text-green-300 transition-colors"
+                  title="Browse Public Rooms"
+                >
+                  <Users size={18} />
+                </button>
+                <button
+                  onClick={() => setShowCreateRoomModal(true)}
+                  className="text-blue-400 hover:text-blue-300 transition-colors"
+                  title="Create Room"
+                >
+                  <Plus size={18} />
+                </button>
+              </div>
             </div>
             {rooms.length === 0 ? (
               <p className="text-sm text-gray-500 text-center py-4">No rooms yet. Create one!</p>
@@ -481,17 +527,27 @@ const ChatApp = ({ user, onLogout }) => {
         {activeRoom ? (
           <>
             {/* Chat Header */}
-            <div className="bg-gray-800 p-4 border-b border-gray-700 flex justify-between items-center">
-              <div>
-                <h2 className="text-lg font-semibold"># {activeRoom.name}</h2>
-                <p className="text-sm text-gray-400">{activeRoom.description || 'No description'}</p>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Users size={20} className="text-gray-400" />
-                <span className="text-sm text-gray-400">{activeRoom.members?.length || 0}</span>
-              </div>
-            </div>
-
+            {/* Chat Header */}
+             <div className="bg-gray-800 p-4 border-b border-gray-700 flex justify-between items-center">
+               <div className="flex items-center space-x-3">
+                 <button
+                   onClick={() => setActiveRoom(null)}
+                   className="text-gray-400 hover:text-white transition-colors"
+                   title="Leave Room"
+                 >
+                   <X size={20} />
+                 </button>
+                 <div>
+                   <h2 className="text-lg font-semibold"># {activeRoom.name}</h2>
+                   <p className="text-sm text-gray-400">{activeRoom.description || 'No description'}</p>
+                 </div>
+               </div>
+               <div className="flex items-center space-x-2">
+                 <Users size={20} className="text-gray-400" />
+                 <span className="text-sm text-gray-400">{activeRoom.members?.length || 0}</span>
+               </div>
+             </div> 
+             
             {/* Messages Area */}
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
               {messages.length === 0 ? (
@@ -621,6 +677,49 @@ const ChatApp = ({ user, onLogout }) => {
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Browse Rooms Modal */}
+      {showBrowseRooms && (
+        <div className="fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center z-50">
+          <div className="bg-gray-800 rounded-lg p-6 w-full max-w-md mx-4 border border-gray-700 max-h-[80vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-xl font-semibold">Browse Public Rooms</h3>
+              <button
+                onClick={() => setShowBrowseRooms(false)}
+                className="text-gray-400 hover:text-white"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            
+            {publicRooms.length === 0 ? (
+              <p className="text-gray-400 text-center py-8">No public rooms available</p>
+            ) : (
+              <div className="space-y-2">
+                {publicRooms.map((room) => (
+                  <div key={room.id} className="bg-gray-700 p-4 rounded-lg">
+                    <div className="flex items-center justify-between">
+                      <div className="flex-1">
+                        <h4 className="font-medium"># {room.name}</h4>
+                        <p className="text-sm text-gray-400">{room.description || 'No description'}</p>
+                        <p className="text-xs text-gray-500 mt-1">
+                          {room.members.length} members · {room._count.messages} messages
+                        </p>
+                      </div>
+                      <button
+                        onClick={() => joinPublicRoom(room.id)}
+                        className="bg-blue-600 hover:bg-blue-700 px-4 py-2 rounded-lg text-sm ml-3"
+                      >
+                        Join
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
